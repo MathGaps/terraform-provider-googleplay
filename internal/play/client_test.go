@@ -257,6 +257,59 @@ func TestCommitEditCommits(t *testing.T) {
 	}
 }
 
+// An app whose changes cannot be sent for review automatically refuses a
+// plain commit. The commit is repeated with changesNotSentForReview, and only
+// then: an app that sends changes for review refuses the parameter.
+func TestCommitEditRetriesWithChangesNotSentForReview(t *testing.T) {
+	for _, required := range []bool{false, true} {
+		t.Run(fmt.Sprintf("required=%v", required), func(t *testing.T) {
+			fake := fakeplay.New(testPackage)
+			defer fake.Close()
+			fake.RequireChangesNotSentForReview(testPackage, required)
+			client := newTestClient(t, fake.URL)
+			ctx := context.Background()
+
+			err := client.CommitEdit(ctx, testPackage, func(editID string) error {
+				_, err := client.Service.Edits.Listings.Update(testPackage, editID, "en-US", &androidpublisher.Listing{
+					Title: "Title", ShortDescription: "Short", FullDescription: "Full",
+				}).Context(ctx).Do()
+
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if fake.Listing(testPackage, "en-US") == nil {
+				t.Error("the listing was not committed")
+			}
+			if open := fake.OpenEdits(testPackage); open != 0 {
+				t.Errorf("%d edits left open", open)
+			}
+
+			var commits []string
+			for _, request := range fake.Requests() {
+				if strings.Contains(request, ":commit") {
+					commits = append(commits, request)
+				}
+			}
+			want := 1
+			if required {
+				want = 2
+			}
+			if len(commits) != want {
+				t.Fatalf("commits = %v, want %d", commits, want)
+			}
+			if strings.Contains(commits[0], "changesNotSentForReview") {
+				t.Errorf("the first commit set changesNotSentForReview: %s", commits[0])
+			}
+			if required && !strings.Contains(commits[1], "changesNotSentForReview=true") {
+				t.Errorf("the retry did not set changesNotSentForReview: %s", commits[1])
+			}
+		})
+	}
+}
+
 func TestReadEditDeletesTheEdit(t *testing.T) {
 	fake := fakeplay.New(testPackage)
 	defer fake.Close()

@@ -6,6 +6,27 @@ release notes, and refuses to release a version whose heading still says
     ## X.Y.Z (October 9, 2026)
 -->
 
+## 0.3.0 (Unreleased)
+
+FEATURES:
+
+* **`googleplay_listing`.** The store listing of an app in one language: its
+  title, short description, full description and promotional video, written
+  with `edits.listings.update` in a committed edit. The lengths are checked in
+  characters, not bytes, against Google Play's limits of 30, 80 and 4000.
+  Creating the listing of a language that already has one takes it over, with
+  no import needed first; destroying the resource deletes the listing. Import
+  id: `package_name/language`.
+
+ENHANCEMENTS:
+
+* **Apps whose changes cannot be sent for review automatically.** When Google
+  Play refuses an edit's commit and asks for `changesNotSentForReview`, as it
+  does for an app with managed publishing, the commit is repeated once with it
+  set. The changes are saved and are sent for review from Play Console. This
+  applies to every resource that commits an edit (`googleplay_track`,
+  `googleplay_track_testers` and `googleplay_listing`).
+
 ## 0.2.0 (October 12, 2026)
 
 FEATURES:

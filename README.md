@@ -4,7 +4,7 @@
 
 Manage a Google Play Console developer account as configuration, through the
 [Google Play Developer API](https://developers.google.com/android-publisher):
-who has access to what, who can test, and what the app sells.
+who has access to what, who can test, how the app is listed, and what it sells.
 
 ```terraform
 terraform {
@@ -33,6 +33,7 @@ that you fill from the [GitHub releases](https://github.com/MathGaps/terraform-p
 | [`googleplay_app_grant`](docs/resources/app_grant.md) | A user's permissions on one app | `email/package_name` |
 | [`googleplay_track`](docs/resources/track.md) | A custom closed testing track | `package_name/track` |
 | [`googleplay_track_testers`](docs/resources/track_testers.md) | The Google Groups that can test a track | `package_name/track` |
+| [`googleplay_listing`](docs/resources/listing.md) | The store listing of an app in one language: title, descriptions and video | `package_name/language` |
 | [`googleplay_subscription`](docs/resources/subscription.md) | A subscription: listings, tax settings, base plans and their regional prices | `package_name/product_id` |
 | [`googleplay_subscription_offer`](docs/resources/subscription_offer.md) | An offer on one base plan: a free trial, an introductory price or an upgrade discount, its phases and targeting | `package_name/product_id/base_plan_id/offer_id` |
 | [`googleplay_one_time_product`](docs/resources/one_time_product.md) | A one-time product: listings, tax settings, purchase options and their regional prices | `package_name/product_id` |
@@ -75,7 +76,8 @@ Some of this is the API's limit, and some is simply not written yet.
   regional price changes it for new subscribers.
 - Releases. Builds and rollouts belong to a release pipeline, and
   `googleplay_track` never reads or writes the releases on a track.
-- Store listings, screenshots and app details.
+- Store listing graphics and screenshots, and app details (contact email,
+  website, default language).
 - The deprecated `inappproducts` API. One-time products use
   `monetization.onetimeproducts`.
 
@@ -120,7 +122,7 @@ provider "googleplay" {
    |---|---|
    | `googleplay_user`, `googleplay_app_grant` | Admin (all permissions) on the account |
    | `googleplay_track`, `googleplay_track_testers` | Release apps to testing tracks, and Manage testing tracks and edit tester lists |
-   | `googleplay_subscription`, `googleplay_subscription_offer`, `googleplay_one_time_product`, `googleplay_converted_region_prices`, `googleplay_subscriptions` | Manage store presence |
+   | `googleplay_listing`, `googleplay_subscription`, `googleplay_subscription_offer`, `googleplay_one_time_product`, `googleplay_converted_region_prices`, `googleplay_subscriptions` | Manage store presence |
    | `googleplay_tracks` | View app information |
 
    Google does not publish which permission each API method checks, so treat

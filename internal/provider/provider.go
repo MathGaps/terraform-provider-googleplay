@@ -60,7 +60,7 @@ func (p *googlePlayProvider) Schema(_ context.Context, _ provider.SchemaRequest,
 		MarkdownDescription: "Manages a Google Play Console developer account through the " +
 			"[Google Play Developer API](https://developers.google.com/android-publisher): " +
 			"users and their per-app permissions, closed testing tracks and their testers, " +
-			"subscriptions and one-time products.\n\n" +
+			"store listings, subscriptions and one-time products.\n\n" +
 			"The API cannot create an app. Create it in Play Console, then refer to it by package name.",
 		Attributes: map[string]schema.Attribute{
 			"credentials": schema.StringAttribute{
@@ -148,6 +148,7 @@ func (p *googlePlayProvider) Resources(_ context.Context) []func() resource.Reso
 		NewAppGrantResource,
 		NewTrackResource,
 		NewTrackTestersResource,
+		NewListingResource,
 		NewSubscriptionResource,
 		NewSubscriptionOfferResource,
 		NewOneTimeProductResource,
