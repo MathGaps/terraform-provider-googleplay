@@ -6,6 +6,39 @@ release notes, and refuses to release a version whose heading still says
     ## X.Y.Z (October 9, 2026)
 -->
 
+## 0.3.0 (Unreleased)
+
+FEATURES:
+
+* **`googleplay_listing`.** The store listing of an app in one language: its
+  title, short description, full description and promotional video, written
+  with `edits.listings.update` in a committed edit. The lengths are checked in
+  characters, not bytes, against Google Play's limits of 30, 80 and 4000.
+  Creating the listing of a language that already has one takes it over, with
+  no import needed first; destroying the resource deletes the listing. Import
+  id: `package_name/language`.
+
+ENHANCEMENTS:
+
+* **Apps whose changes cannot be sent for review automatically.** When Google
+  Play refuses an edit's commit and asks for `changesNotSentForReview`, as it
+  does for an app with managed publishing, the commit is repeated once with it
+  set. The changes are saved and are sent for review from Play Console. This
+  applies to every resource that commits an edit (`googleplay_track`,
+  `googleplay_track_testers` and `googleplay_listing`).
+* **Reads share one edit per app.** Google Play limits how many edits a
+  developer account may open in a day, and every refresh of a track, a tester
+  list or a listing used to open one: a plan of four apps with a listing in 34
+  languages each opened about 140 edits, and a few plans and an apply used up
+  the day's quota (`Daily edit creation quota exceeded`). Now the first read of
+  an app opens an edit and every later read of the app in the same plan or
+  apply reuses it, so a plan costs one edit per app. The read edit is never
+  committed and is left for Google Play to expire. When Play no longer knows it
+  (expired, deleted, or invalidated by a commit made elsewhere) a new one is
+  opened and the read repeated; a change committed by the provider makes the
+  next read open a new one, so it sees the change. Each change still opens and
+  commits an edit of its own.
+
 ## 0.2.0 (October 12, 2026)
 
 FEATURES:

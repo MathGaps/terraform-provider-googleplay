@@ -6,7 +6,10 @@
 // it, so requests and responses go over HTTP in the API's own JSON.
 //
 // It models the behaviour the provider depends on: edits that only take effect
-// on commit, a commit invalidating the app's other open edits, products whose
+// on commit, a commit invalidating the app's other open edits, a count of the
+// edits opened (what Google Play's daily edit quota counts), edits that expire
+// or are deleted when a test says so, apps whose
+// commits must not send changes for review automatically, products whose
 // state changes only through the dedicated calls, and the defaults the server
 // fills in, and the rules the API documents for refusing a request (deleting
 // what has been published, reusing an id). It is not a faithful emulation of
@@ -24,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"google.golang.org/api/androidpublisher/v3"
 )
@@ -54,9 +58,23 @@ type Server struct {
 }
 
 type app struct {
-	tracks        []string
-	testers       map[string][]string
-	edits         map[string]*edit
+	tracks  []string
+	testers map[string][]string
+	// listings holds the committed store listings by language.
+	listings map[string]*androidpublisher.Listing
+	// notSentForReview makes a commit fail unless it sets
+	// changesNotSentForReview, as for an app with managed publishing.
+	notSentForReview bool
+	edits            map[string]*edit
+	// editsOpened counts the edits ever opened, which is what Google Play's
+	// daily edit quota counts.
+	editsOpened int
+	// writeEdits holds the ids of the edits a change was attempted in: a
+	// request other than a GET within the edit, or its commit.
+	writeEdits map[string]bool
+	// goneEdits holds the error each edit InvalidateEdits took away answers
+	// with, by edit id.
+	goneEdits     map[string]*apiError
 	subscriptions map[string]*androidpublisher.Subscription
 	products      map[string]*androidpublisher.OneTimeProduct
 	// offers holds the subscription offers by offerKey.
@@ -95,10 +113,11 @@ func (s *Server) FailNext(method, pathPattern string, code int, status string) {
 	})
 }
 
-// edit is a private copy of the app's tracks and testers.
+// edit is a private copy of the app's tracks, testers and store listings.
 type edit struct {
-	tracks  []string
-	testers map[string][]string
+	tracks   []string
+	testers  map[string][]string
+	listings map[string]*androidpublisher.Listing
 }
 
 // New starts a fake with one app per package name. Each app starts with the
@@ -115,7 +134,10 @@ func New(packageNames ...string) *Server {
 		s.apps[name] = &app{
 			tracks:        []string{"production", "beta", "alpha", "internal"},
 			testers:       map[string][]string{},
+			listings:      map[string]*androidpublisher.Listing{},
 			edits:         map[string]*edit{},
+			goneEdits:     map[string]*apiError{},
+			writeEdits:    map[string]bool{},
 			subscriptions: map[string]*androidpublisher.Subscription{},
 			products:      map[string]*androidpublisher.OneTimeProduct{},
 			offers:        map[string]*androidpublisher.SubscriptionOffer{},
@@ -159,6 +181,55 @@ func (s *Server) OpenEdits(packageName string) int {
 	return 0
 }
 
+// OpenWriteEdits returns the number of edits of the app that a change was
+// attempted in and that were neither committed nor deleted: the edits a
+// writer leaked. Edits only read in are left out, since a client may keep one
+// open on purpose and leave it to expire.
+func (s *Server) OpenWriteEdits(packageName string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	a, ok := s.apps[packageName]
+	if !ok {
+		return 0
+	}
+	open := 0
+	for id := range a.edits {
+		if a.writeEdits[id] {
+			open++
+		}
+	}
+
+	return open
+}
+
+// EditsOpened returns the number of edits of the app opened so far, committed
+// or not. Google Play's daily quota counts these.
+func (s *Server) EditsOpened(packageName string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if a, ok := s.apps[packageName]; ok {
+		return a.editsOpened
+	}
+
+	return 0
+}
+
+// InvalidateEdits takes away every open edit of the app, as when Play expires
+// an edit or someone deletes it. From then on every request in one of those
+// edits, edits.get included, answers with code, status and message.
+func (s *Server) InvalidateEdits(packageName string, code int, status, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	a := s.apps[packageName]
+	for id := range a.edits {
+		a.goneEdits[id] = &apiError{code, status, message}
+	}
+	a.edits = map[string]*edit{}
+}
+
 // Tracks returns the app's committed track names.
 func (s *Server) Tracks(packageName string) []string {
 	s.mu.Lock()
@@ -181,6 +252,42 @@ func (s *Server) Testers(packageName, track string) []string {
 	defer s.mu.Unlock()
 
 	return slices.Clone(s.apps[packageName].testers[track])
+}
+
+// Listing returns a copy of the committed store listing of a language, or nil.
+func (s *Server) Listing(packageName, language string) *androidpublisher.Listing {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return clone(s.apps[packageName].listings[language])
+}
+
+// PutListing stores a store listing as if it had been written in Play Console.
+func (s *Server) PutListing(packageName string, listing *androidpublisher.Listing) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.apps[packageName].listings[listing.Language] = clone(listing)
+}
+
+// DeleteListing removes a store listing as if it had been deleted in Play
+// Console.
+func (s *Server) DeleteListing(packageName, language string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.apps[packageName].listings, language)
+}
+
+// RequireChangesNotSentForReview makes every commit of the app fail unless
+// it sets changesNotSentForReview, and every commit that sets it succeed, as
+// for an app whose changes cannot be sent for review automatically. Without
+// it a commit that sets the parameter fails, as the API's does.
+func (s *Server) RequireChangesNotSentForReview(packageName string, required bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.apps[packageName].notSentForReview = required
 }
 
 // User returns a copy of the user with the given email, or nil.
@@ -307,6 +414,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.noteWrite(r)
+
 	var result any
 	apiErr := s.armedFailure(r)
 	if apiErr == nil {
@@ -331,6 +440,25 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		result = struct{}{}
 	}
 	_ = json.NewEncoder(w).Encode(result)
+}
+
+// editWritePath matches a request within an edit that is not the edit's own
+// get or delete, and captures the package name and the edit id.
+var editWritePath = regexp.MustCompile(`/applications/([^/]+)/edits/([^/:]+)(/|:commit)`)
+
+// noteWrite records the edit a request other than a GET is made in, before
+// any armed failure answers it: a change that fails was still attempted.
+func (s *Server) noteWrite(r *http.Request) {
+	if r.Method == http.MethodGet {
+		return
+	}
+	match := editWritePath.FindStringSubmatch(r.URL.Path)
+	if match == nil {
+		return
+	}
+	if a, ok := s.apps[match[1]]; ok {
+		a.writeEdits[match[2]] = true
+	}
 }
 
 // armedFailure takes the first failure FailNext armed for this request.
@@ -584,10 +712,18 @@ func (s *Server) routeEdits(r *http.Request, a *app, parts []string, body []byte
 			return nil, notFound("unknown path %s %s", r.Method, r.URL.Path)
 		}
 		s.nextEdit++
+		a.editsOpened++
 		id := fmt.Sprintf("edit-%d", s.nextEdit)
-		copied := &edit{tracks: slices.Clone(a.tracks), testers: map[string][]string{}}
+		copied := &edit{
+			tracks:   slices.Clone(a.tracks),
+			testers:  map[string][]string{},
+			listings: map[string]*androidpublisher.Listing{},
+		}
 		for track, groups := range a.testers {
 			copied.testers[track] = slices.Clone(groups)
+		}
+		for language, listing := range a.listings {
+			copied.listings[language] = clone(listing)
 		}
 		a.edits[id] = copied
 
@@ -596,6 +732,9 @@ func (s *Server) routeEdits(r *http.Request, a *app, parts []string, body []byte
 
 	id, action, _ := strings.Cut(parts[0], ":")
 	e, ok := a.edits[id]
+	if gone := a.goneEdits[id]; !ok && gone != nil {
+		return nil, gone
+	}
 	if !ok {
 		// What the API answers for an edit a commit of another edit invalidated.
 		return nil, failedPrecondition("This Edit has been deleted or is no longer valid: %s.", id)
@@ -604,12 +743,26 @@ func (s *Server) routeEdits(r *http.Request, a *app, parts []string, body []byte
 	if len(parts) == 1 {
 		switch {
 		case action == "commit" && r.Method == http.MethodPost:
+			// The API's two answers when the parameter does not suit the app.
+			notSent := r.URL.Query().Get("changesNotSentForReview") == "true"
+			if a.notSentForReview && !notSent {
+				return nil, failedPrecondition("Changes cannot be sent for review automatically. Please set the " +
+					"query parameter changesNotSentForReview to true. Once committed, the changes in this edit " +
+					"can be sent for review from the Google Play Console UI.")
+			}
+			if !a.notSentForReview && notSent {
+				return nil, failedPrecondition("Changes are sent for review automatically. The query parameter " +
+					"changesNotSentForReview must not be set.")
+			}
 			a.tracks = e.tracks
 			a.testers = e.testers
+			a.listings = e.listings
 			// A commit invalidates every other open edit of the app.
 			a.edits = map[string]*edit{}
 
 			return &androidpublisher.AppEdit{Id: id}, nil
+		case action == "" && r.Method == http.MethodGet:
+			return &androidpublisher.AppEdit{Id: id, ExpiryTimeSeconds: "4102444800"}, nil
 		case action == "" && r.Method == http.MethodDelete:
 			delete(a.edits, id)
 
@@ -653,6 +806,10 @@ func (s *Server) routeEdits(r *http.Request, a *app, parts []string, body []byte
 
 			return &androidpublisher.Track{Track: parts[2]}, nil
 		}
+	case "listings":
+		if len(parts) == 3 {
+			return routeListing(r, e, parts[2], body)
+		}
 	case "testers":
 		if len(parts) != 3 {
 			break
@@ -672,6 +829,54 @@ func (s *Server) routeEdits(r *http.Request, a *app, parts []string, body []byte
 
 			return testers, nil
 		}
+	}
+
+	return nil, notFound("unknown path %s %s", r.Method, r.URL.Path)
+}
+
+// listingLimits are the most characters the API takes in each listing text.
+var listingLimits = []struct {
+	name  string
+	field func(*androidpublisher.Listing) string
+	limit int
+}{
+	{"title", func(l *androidpublisher.Listing) string { return l.Title }, 30},
+	{"shortDescription", func(l *androidpublisher.Listing) string { return l.ShortDescription }, 80},
+	{"fullDescription", func(l *androidpublisher.Listing) string { return l.FullDescription }, 4000},
+}
+
+// routeListing serves the store listing of one language in an edit. An update
+// is an upsert: it creates the listing of a language that has none.
+func routeListing(r *http.Request, e *edit, language string, body []byte) (any, *apiError) {
+	switch r.Method {
+	case http.MethodGet:
+		listing, ok := e.listings[language]
+		if !ok {
+			return nil, notFound("Listing not found: %s.", language)
+		}
+
+		return clone(listing), nil
+	case http.MethodPut:
+		listing, apiErr := decode[androidpublisher.Listing](body)
+		if apiErr != nil {
+			return nil, apiErr
+		}
+		for _, text := range listingLimits {
+			if n := utf8.RuneCountInString(text.field(listing)); n > text.limit {
+				return nil, badRequest("%s is %d characters long, the most is %d", text.name, n, text.limit)
+			}
+		}
+		listing.Language = language
+		e.listings[language] = clone(listing)
+
+		return listing, nil
+	case http.MethodDelete:
+		if _, ok := e.listings[language]; !ok {
+			return nil, notFound("Listing not found: %s.", language)
+		}
+		delete(e.listings, language)
+
+		return nil, nil
 	}
 
 	return nil, notFound("unknown path %s %s", r.Method, r.URL.Path)

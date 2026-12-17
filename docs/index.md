@@ -1,12 +1,12 @@
 ---
 page_title: "Provider: Google Play"
 description: |-
-  Manage a Google Play Console developer account: users and per-app permissions, testing tracks and testers, subscriptions and one-time products.
+  Manage a Google Play Console developer account: users and per-app permissions, testing tracks and testers, store listings, subscriptions and one-time products.
 ---
 
 # Google Play Provider
 
-Manages a Google Play Console developer account through the [Google Play Developer API](https://developers.google.com/android-publisher): users and their per-app permissions, closed testing tracks and their testers, subscriptions and one-time products.
+Manages a Google Play Console developer account through the [Google Play Developer API](https://developers.google.com/android-publisher): users and their per-app permissions, closed testing tracks and their testers, store listings, subscriptions and one-time products.
 
 The API cannot create an app. Create it in Play Console, then refer to it by package name.
 
@@ -64,7 +64,7 @@ The service account needs two things before any call succeeds:
    |---|---|
    | `googleplay_user`, `googleplay_app_grant` | Admin (all permissions) on the account |
    | `googleplay_track`, `googleplay_track_testers` | Release apps to testing tracks, and Manage testing tracks and edit tester lists |
-   | `googleplay_subscription`, `googleplay_one_time_product`, `googleplay_converted_region_prices` | Manage store presence |
+   | `googleplay_listing`, `googleplay_subscription`, `googleplay_one_time_product`, `googleplay_converted_region_prices` | Manage store presence |
    | `googleplay_tracks` | View app information |
 
    Google does not publish which permission each API method checks, so treat
