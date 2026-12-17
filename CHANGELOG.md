@@ -6,6 +6,19 @@ release notes, and refuses to release a version whose heading still says
     ## X.Y.Z (October 9, 2026)
 -->
 
+## 0.2.1 (Unreleased)
+
+BUG FIXES:
+
+* **Application default credentials after configuration.** With no
+  `credentials` argument and no `GOOGLEPLAY_CREDENTIALS`, the provider found
+  application default credentials (such as `gcloud auth application-default
+  login`) with the context of ConfigureProvider, which Terraform and OpenTofu
+  cancel once configuration is done; every token those credentials fetched
+  later failed with `Post "https://oauth2.googleapis.com/token": context
+  canceled`, so no resource could be read. The client now keeps that context's
+  values but not its cancellation.
+
 ## 0.2.0 (October 12, 2026)
 
 FEATURES:
