@@ -6,6 +6,17 @@ release notes, and refuses to release a version whose heading still says
     ## X.Y.Z (October 9, 2026)
 -->
 
+## 0.3.0 (Unreleased)
+
+FEATURES:
+
+* **`googleplay_data_safety`.** The answers to an app's Data safety form,
+  written with `applications.dataSafety` from the CSV file Play Console exports.
+  The file is checked at plan time: its columns, at least one answer, and no
+  response given twice. The API has no call that reads the form, so a change
+  made in Play Console is not detected and there is no import; destroying the
+  resource removes it from state with a warning.
+
 ## 0.2.0 (October 12, 2026)
 
 FEATURES:

@@ -33,6 +33,7 @@ that you fill from the [GitHub releases](https://github.com/MathGaps/terraform-p
 | [`googleplay_app_grant`](docs/resources/app_grant.md) | A user's permissions on one app | `email/package_name` |
 | [`googleplay_track`](docs/resources/track.md) | A custom closed testing track | `package_name/track` |
 | [`googleplay_track_testers`](docs/resources/track_testers.md) | The Google Groups that can test a track | `package_name/track` |
+| [`googleplay_data_safety`](docs/resources/data_safety.md) | The answers to an app's Data safety form, from the CSV file Play Console exports | none |
 | [`googleplay_subscription`](docs/resources/subscription.md) | A subscription: listings, tax settings, base plans and their regional prices | `package_name/product_id` |
 | [`googleplay_subscription_offer`](docs/resources/subscription_offer.md) | An offer on one base plan: a free trial, an introductory price or an upgrade discount, its phases and targeting | `package_name/product_id/base_plan_id/offer_id` |
 | [`googleplay_one_time_product`](docs/resources/one_time_product.md) | A one-time product: listings, tax settings, purchase options and their regional prices | `package_name/product_id` |
@@ -54,6 +55,10 @@ Some of this is the API's limit, and some is simply not written yet.
   to an existing app by package name.
 - **Deleting a track.** Destroying a `googleplay_track` removes it from state
   with a warning. The track stays in Play Console.
+- **Reading the Data safety form.** The API only writes it, so
+  `googleplay_data_safety` cannot be imported and does not notice a change made
+  in Play Console. Destroying it removes it from state, with a warning, and
+  leaves the answers as they are.
 - **Tester email lists.** The API exposes the Google Groups of a track and
   nothing else. Testers added in Play Console as email lists are invisible to
   `googleplay_track_testers`: it neither shows nor changes them.
@@ -121,6 +126,7 @@ provider "googleplay" {
    | `googleplay_user`, `googleplay_app_grant` | Admin (all permissions) on the account |
    | `googleplay_track`, `googleplay_track_testers` | Release apps to testing tracks, and Manage testing tracks and edit tester lists |
    | `googleplay_subscription`, `googleplay_subscription_offer`, `googleplay_one_time_product`, `googleplay_converted_region_prices`, `googleplay_subscriptions` | Manage store presence |
+   | `googleplay_data_safety` | Manage policy declarations |
    | `googleplay_tracks` | View app information |
 
    Google does not publish which permission each API method checks, so treat

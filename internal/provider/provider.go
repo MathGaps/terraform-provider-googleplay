@@ -148,6 +148,7 @@ func (p *googlePlayProvider) Resources(_ context.Context) []func() resource.Reso
 		NewAppGrantResource,
 		NewTrackResource,
 		NewTrackTestersResource,
+		NewDataSafetyResource,
 		NewSubscriptionResource,
 		NewSubscriptionOfferResource,
 		NewOneTimeProductResource,

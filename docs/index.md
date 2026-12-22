@@ -65,6 +65,7 @@ The service account needs two things before any call succeeds:
    | `googleplay_user`, `googleplay_app_grant` | Admin (all permissions) on the account |
    | `googleplay_track`, `googleplay_track_testers` | Release apps to testing tracks, and Manage testing tracks and edit tester lists |
    | `googleplay_subscription`, `googleplay_one_time_product`, `googleplay_converted_region_prices` | Manage store presence |
+   | `googleplay_data_safety` | Manage policy declarations |
    | `googleplay_tracks` | View app information |
 
    Google does not publish which permission each API method checks, so treat
