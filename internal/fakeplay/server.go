@@ -54,6 +54,8 @@ type Server struct {
 }
 
 type app struct {
+	// dataSafety holds the Data safety CSV last written.
+	dataSafety    string
 	tracks        []string
 	testers       map[string][]string
 	edits         map[string]*edit
@@ -181,6 +183,15 @@ func (s *Server) Testers(packageName, track string) []string {
 	defer s.mu.Unlock()
 
 	return slices.Clone(s.apps[packageName].testers[track])
+}
+
+// DataSafety returns the Data safety CSV last written for the app, or an empty
+// string. The API itself has no call that reads it.
+func (s *Server) DataSafety(packageName string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.apps[packageName].dataSafety
 }
 
 // User returns a copy of the user with the given email, or nil.
@@ -374,10 +385,29 @@ func (s *Server) route(r *http.Request, body []byte) (any, *apiError) {
 			return nil, notFound("Package not found: %s.", parts[1])
 		}
 
+		if len(parts) == 3 && parts[2] == "dataSafety" && r.Method == http.MethodPost {
+			return writeDataSafety(a, body)
+		}
+
 		return s.routeApp(r, a, parts[1], parts[2:], body)
 	}
 
 	return nil, notFound("unknown path %s", r.URL.Path)
+}
+
+// writeDataSafety replaces the app's Data safety form. The API answers with an
+// empty object.
+func writeDataSafety(a *app, body []byte) (any, *apiError) {
+	req, apiErr := decode[androidpublisher.SafetyLabelsUpdateRequest](body)
+	if apiErr != nil {
+		return nil, apiErr
+	}
+	if req.SafetyLabels == "" {
+		return nil, badRequest("safety_labels is required")
+	}
+	a.dataSafety = req.SafetyLabels
+
+	return nil, nil
 }
 
 // --- users and grants --------------------------------------------------------
