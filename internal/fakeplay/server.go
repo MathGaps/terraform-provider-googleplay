@@ -54,11 +54,13 @@ type Server struct {
 }
 
 type app struct {
-	tracks        []string
-	testers       map[string][]string
-	edits         map[string]*edit
-	subscriptions map[string]*androidpublisher.Subscription
-	products      map[string]*androidpublisher.OneTimeProduct
+	details          *androidpublisher.AppDetails
+	notSentForReview bool
+	tracks           []string
+	testers          map[string][]string
+	edits            map[string]*edit
+	subscriptions    map[string]*androidpublisher.Subscription
+	products         map[string]*androidpublisher.OneTimeProduct
 	// offers holds the subscription offers by offerKey.
 	offers map[string]*androidpublisher.SubscriptionOffer
 	// retiredOffers holds the offerKey of every offer ever deleted. Play
@@ -95,8 +97,9 @@ func (s *Server) FailNext(method, pathPattern string, code int, status string) {
 	})
 }
 
-// edit is a private copy of the app's tracks and testers.
+// edit is a private copy of the app's details, tracks and testers.
 type edit struct {
+	details *androidpublisher.AppDetails
 	tracks  []string
 	testers map[string][]string
 }
@@ -113,6 +116,7 @@ func New(packageNames ...string) *Server {
 	}
 	for _, name := range packageNames {
 		s.apps[name] = &app{
+			details:       &androidpublisher.AppDetails{},
 			tracks:        []string{"production", "beta", "alpha", "internal"},
 			testers:       map[string][]string{},
 			edits:         map[string]*edit{},
@@ -157,6 +161,33 @@ func (s *Server) OpenEdits(packageName string) int {
 	}
 
 	return 0
+}
+
+// Details returns a copy of the app's committed contact details and default language.
+func (s *Server) Details(packageName string) *androidpublisher.AppDetails {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return clone(s.apps[packageName].details)
+}
+
+// PutDetails changes an app's details as if they had been edited in Play Console.
+func (s *Server) PutDetails(packageName string, details *androidpublisher.AppDetails) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.apps[packageName].details = clone(details)
+}
+
+// RequireChangesNotSentForReview makes every commit of the app fail unless
+// it sets changesNotSentForReview, and every commit that sets it succeed, as
+// for an app whose changes cannot be sent for review automatically. Without
+// it a commit that sets the parameter fails, as the API's does.
+func (s *Server) RequireChangesNotSentForReview(packageName string, required bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.apps[packageName].notSentForReview = required
 }
 
 // Tracks returns the app's committed track names.
@@ -585,7 +616,11 @@ func (s *Server) routeEdits(r *http.Request, a *app, parts []string, body []byte
 		}
 		s.nextEdit++
 		id := fmt.Sprintf("edit-%d", s.nextEdit)
-		copied := &edit{tracks: slices.Clone(a.tracks), testers: map[string][]string{}}
+		copied := &edit{
+			details: clone(a.details),
+			tracks:  slices.Clone(a.tracks),
+			testers: map[string][]string{},
+		}
 		for track, groups := range a.testers {
 			copied.testers[track] = slices.Clone(groups)
 		}
@@ -604,6 +639,18 @@ func (s *Server) routeEdits(r *http.Request, a *app, parts []string, body []byte
 	if len(parts) == 1 {
 		switch {
 		case action == "commit" && r.Method == http.MethodPost:
+			// The API's two answers when the parameter does not suit the app.
+			notSent := r.URL.Query().Get("changesNotSentForReview") == "true"
+			if a.notSentForReview && !notSent {
+				return nil, failedPrecondition("Changes cannot be sent for review automatically. Please set the " +
+					"query parameter changesNotSentForReview to true. Once committed, the changes in this edit " +
+					"can be sent for review from the Google Play Console UI.")
+			}
+			if !a.notSentForReview && notSent {
+				return nil, failedPrecondition("Changes are sent for review automatically. The query parameter " +
+					"changesNotSentForReview must not be set.")
+			}
+			a.details = e.details
 			a.tracks = e.tracks
 			a.testers = e.testers
 			// A commit invalidates every other open edit of the app.
@@ -620,6 +667,21 @@ func (s *Server) routeEdits(r *http.Request, a *app, parts []string, body []byte
 	}
 
 	switch parts[1] {
+	case "details":
+		if len(parts) != 2 {
+			break
+		}
+		switch r.Method {
+		case http.MethodGet:
+			return clone(e.details), nil
+		case http.MethodPatch:
+			// Unmarshal into the existing details to leave omitted fields alone.
+			if err := json.Unmarshal(body, e.details); err != nil {
+				return nil, badRequest("Invalid app details: %v", err)
+			}
+
+			return clone(e.details), nil
+		}
 	case "tracks":
 		if len(parts) == 2 {
 			switch r.Method {
