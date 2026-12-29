@@ -249,6 +249,12 @@ func TestCommitEditCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	for _, request := range fake.Requests() {
+		if strings.Contains(request, "changesInReviewBehavior") || strings.Contains(request, "changesNotSentForReview") {
+			t.Errorf("unexpected review parameters on a regular edit: %s", request)
+		}
+	}
+
 	if !slices.Contains(fake.Tracks(testPackage), "qa") {
 		t.Errorf("the track was not committed: %v", fake.Tracks(testPackage))
 	}

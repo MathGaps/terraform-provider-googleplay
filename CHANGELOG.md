@@ -6,6 +6,14 @@ release notes, and refuses to release a version whose heading still says
     ## X.Y.Z (October 9, 2026)
 -->
 
+## 0.3.0 (Unreleased)
+
+FEATURES:
+
+* **`googleplay_contact_website`.** Manage the app-wide contact website
+  without changing the other contact details or the default language.
+  Import by package name. Removing the resource leaves the website in Play.
+
 ## 0.2.0 (October 12, 2026)
 
 FEATURES:

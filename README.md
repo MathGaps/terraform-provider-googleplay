@@ -31,6 +31,7 @@ that you fill from the [GitHub releases](https://github.com/MathGaps/terraform-p
 |---|---|---|
 | [`googleplay_user`](docs/resources/user.md) | A user of the developer account and their account-wide permissions | `email` |
 | [`googleplay_app_grant`](docs/resources/app_grant.md) | A user's permissions on one app | `email/package_name` |
+| [`googleplay_contact_website`](docs/resources/contact_website.md) | The public website shared by all languages of an app | `package_name` |
 | [`googleplay_track`](docs/resources/track.md) | A custom closed testing track | `package_name/track` |
 | [`googleplay_track_testers`](docs/resources/track_testers.md) | The Google Groups that can test a track | `package_name/track` |
 | [`googleplay_subscription`](docs/resources/subscription.md) | A subscription: listings, tax settings, base plans and their regional prices | `package_name/product_id` |
@@ -75,7 +76,7 @@ Some of this is the API's limit, and some is simply not written yet.
   regional price changes it for new subscribers.
 - Releases. Builds and rollouts belong to a release pipeline, and
   `googleplay_track` never reads or writes the releases on a track.
-- Store listings, screenshots and app details.
+- Store listings, screenshots, contact email, contact phone and default language.
 - The deprecated `inappproducts` API. One-time products use
   `monetization.onetimeproducts`.
 
@@ -120,6 +121,7 @@ provider "googleplay" {
    |---|---|
    | `googleplay_user`, `googleplay_app_grant` | Admin (all permissions) on the account |
    | `googleplay_track`, `googleplay_track_testers` | Release apps to testing tracks, and Manage testing tracks and edit tester lists |
+   | `googleplay_contact_website` | Manage store presence |
    | `googleplay_subscription`, `googleplay_subscription_offer`, `googleplay_one_time_product`, `googleplay_converted_region_prices`, `googleplay_subscriptions` | Manage store presence |
    | `googleplay_tracks` | View app information |
 
@@ -183,8 +185,11 @@ configuration of this kind, including a subscription.
   `{ currency_code = "USD", amount = "4.99" }`, converted to the API's units
   and nanos without ever passing through a floating-point number. `"4.50"` and
   `"4.5"` are the same amount and never show as a difference.
-- **Edits are serialized.** Track and tester changes go through the API's
-  edits, and committing one invalidates the app's other open edits. The
+- **Changing a website.** Check Publishing overview for unrelated unsent changes
+  before applying. Website updates fail if a review is already in progress.
+  Removing the resource leaves the website in Google Play.
+- **Edits are serialized.** Contact website, track and tester changes use the
+  API's edits. Committing one invalidates the app's other open edits. The
   provider runs the edits of one app one at a time, and deletes any edit it
   opened and did not commit. Edits made by something else at the same moment
   (a release pipeline uploading a build, say) can still collide with an apply;
